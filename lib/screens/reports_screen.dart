@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:csv/csv.dart';
 import 'package:share_plus/share_plus.dart';
@@ -479,22 +478,41 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                   
                                   const SizedBox(height: 20),
                                   
-                                  // Export Button
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: ElevatedButton.icon(
-                                      onPressed: () => _exportReport(_visitors),
-                                      icon: const Icon(Icons.download),
-                                      label: const Text('Export Report'),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.blue,
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.symmetric(vertical: 16),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(12),
+                                  // Export Buttons
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: ElevatedButton.icon(
+                                          onPressed: () => _exportReport(_visitors),
+                                          icon: const Icon(Icons.download),
+                                          label: const Text('Export CSV'),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: Colors.grey[700],
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(vertical: 16),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(12),
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: ElevatedButton.icon(
+                                          onPressed: () => _generatePdfReport(_visitors),
+                                          icon: const Icon(Icons.picture_as_pdf),
+                                          label: const Text('Generate PDF'),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: Colors.blue,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(vertical: 16),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(12),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                   const SizedBox(height: 20),
                                 ],
@@ -561,62 +579,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
           '${dir.path}/visitors_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.csv');
       await file.writeAsString(csv);
       await Share.shareXFiles([XFile(file.path)], text: 'Visitor report');
-      
-      // Create PDF summary
-      final pdf = pw.Document();
-      pdf.addPage(
-        pw.MultiPage(
-          pageFormat: PdfPageFormat.a4,
-          build: (context) {
-            return [
-              pw.Text('Visitor Report',
-                  style: pw.TextStyle(
-                      fontSize: 20, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 10),
-              pw.Text('Date Range: ${DateFormat('MMM d, y').format(_dateRange.start)} - ${DateFormat('MMM d, y').format(_dateRange.end)}'),
-              pw.SizedBox(height: 10),
-              pw.Text('Total Visitors: ${visitors.length}'),
-              pw.SizedBox(height: 20),
-              pw.Table.fromTextArray(
-                headers: const [
-                  'Name',
-                  'Contact',
-                  'Email',
-                  'Host',
-                  'Purpose',
-                  'Status',
-                  'Check-in',
-                  'Check-out'
-                ],
-                data: visitors
-                    .map((v) => [
-                          v.name,
-                          v.contact,
-                          v.email,
-                          v.hostName,
-                          v.purpose,
-                          v.status,
-                          df.format(v.checkIn),
-                          v.checkOut != null ? df.format(v.checkOut!) : '',
-                        ])
-                    .toList(),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                cellStyle: const pw.TextStyle(fontSize: 10),
-              ),
-            ];
-          },
-        ),
-      );
-      final pdfBytes = await pdf.save();
-      final pdfFile = File(
-          '${dir.path}/visitors_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.pdf');
-      await pdfFile.writeAsBytes(pdfBytes);
-      await Share.shareXFiles([XFile(pdfFile.path)],
-          text: 'Visitor report (PDF)');
           
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Report exported successfully!')),
+          const SnackBar(content: Text('CSV exported successfully!')),
         );
       }
     } catch (e) {
@@ -625,6 +591,420 @@ class _ReportsScreenState extends State<ReportsScreen> {
           SnackBar(content: Text('Export failed: $e')),
         );
       }
+    }
+  }
+
+  Future<void> _generatePdfReport(List<Visitor> visitors) async {
+    try {
+      if (visitors.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No visitor data to generate report')),
+          );
+        }
+        return;
+      }
+
+      final dateFormat = DateFormat('dd MMM yyyy');
+      final timeFormat = DateFormat('hh:mm a');
+      final dateTimeFormat = DateFormat('dd MMM yyyy, hh:mm a');
+
+      final pdf = pw.Document();
+
+      pdf.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(40),
+          build: (pw.Context context) {
+            return [
+              // Header
+              pw.Header(
+                level: 0,
+                child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(
+                      'Visitor Management System',
+                      style: pw.TextStyle(
+                        fontSize: 24,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColors.blue,
+                      ),
+                    ),
+                    pw.Text(
+                      'Report',
+                      style: pw.TextStyle(
+                        fontSize: 18,
+                        color: PdfColors.grey700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 20),
+
+              // Report Information
+              pw.Container(
+                padding: const pw.EdgeInsets.all(15),
+                decoration: pw.BoxDecoration(
+                  color: PdfColors.grey100,
+                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'Report Period',
+                      style: pw.TextStyle(
+                        fontSize: 14,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 5),
+                    pw.Text(
+                      '${dateFormat.format(_dateRange.start)} - ${dateFormat.format(_dateRange.end)}',
+                      style: const pw.TextStyle(fontSize: 12),
+                    ),
+                    pw.SizedBox(height: 10),
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text(
+                          'Total Visitors: ${visitors.length}',
+                          style: pw.TextStyle(
+                            fontSize: 12,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        pw.Text(
+                          'Generated: ${dateTimeFormat.format(DateTime.now())}',
+                          style: const pw.TextStyle(fontSize: 10),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 20),
+
+              // Visitor Details Table
+              pw.Text(
+                'Visitor Entry & Exit Report',
+                style: pw.TextStyle(
+                  fontSize: 16,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.SizedBox(height: 10),
+
+              // Table with visitor details
+              pw.Table(
+                border: pw.TableBorder.all(color: PdfColors.grey300),
+                columnWidths: {
+                  0: const pw.FlexColumnWidth(2),
+                  1: const pw.FlexColumnWidth(1.5),
+                  2: const pw.FlexColumnWidth(1.5),
+                  3: const pw.FlexColumnWidth(1.5),
+                  4: const pw.FlexColumnWidth(1.5),
+                },
+                children: [
+                  // Header Row
+                  pw.TableRow(
+                    decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                    children: [
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text(
+                          'Visitor Name',
+                          style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text(
+                          'Check-In',
+                          style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text(
+                          'Check-Out',
+                          style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text(
+                          'Host',
+                          style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text(
+                          'Status',
+                          style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  // Data Rows
+                  ...visitors.map((visitor) {
+                    final checkInDate = dateFormat.format(visitor.checkIn);
+                    final checkInTime = timeFormat.format(visitor.checkIn);
+                    final checkOutDate = visitor.checkOut != null
+                        ? dateFormat.format(visitor.checkOut!)
+                        : 'N/A';
+                    final checkOutTime = visitor.checkOut != null
+                        ? timeFormat.format(visitor.checkOut!)
+                        : 'N/A';
+                    final duration = visitor.checkOut != null
+                        ? visitor.checkOut!.difference(visitor.checkIn)
+                        : null;
+                    final durationText = duration != null
+                        ? '${duration.inHours}h ${duration.inMinutes.remainder(60)}m'
+                        : 'Ongoing';
+
+                    return pw.TableRow(
+                      children: [
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(8),
+                          child: pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.Text(
+                                visitor.name,
+                                style: const pw.TextStyle(fontSize: 9),
+                              ),
+                              pw.SizedBox(height: 2),
+                              pw.Text(
+                                visitor.contact,
+                                style: pw.TextStyle(
+                                  fontSize: 8,
+                                  color: PdfColors.grey700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(8),
+                          child: pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.Text(
+                                checkInDate,
+                                style: const pw.TextStyle(fontSize: 9),
+                              ),
+                              pw.SizedBox(height: 2),
+                              pw.Text(
+                                checkInTime,
+                                style: pw.TextStyle(
+                                  fontSize: 8,
+                                  color: PdfColors.blue,
+                                  fontWeight: pw.FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(8),
+                          child: pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.Text(
+                                checkOutDate,
+                                style: const pw.TextStyle(fontSize: 9),
+                              ),
+                              pw.SizedBox(height: 2),
+                              pw.Text(
+                                checkOutTime,
+                                style: pw.TextStyle(
+                                  fontSize: 8,
+                                  color: visitor.checkOut != null
+                                      ? PdfColors.green
+                                      : PdfColors.grey700,
+                                  fontWeight: pw.FontWeight.bold,
+                                ),
+                              ),
+                              if (duration != null) ...[
+                                pw.SizedBox(height: 2),
+                                pw.Text(
+                                  'Duration: $durationText',
+                                  style: pw.TextStyle(
+                                    fontSize: 7,
+                                    color: PdfColors.grey600,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(8),
+                          child: pw.Text(
+                            visitor.hostName.isNotEmpty
+                                ? visitor.hostName
+                                : 'N/A',
+                            style: const pw.TextStyle(fontSize: 9),
+                          ),
+                        ),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(8),
+                          child: pw.Container(
+                            padding: const pw.EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: pw.BoxDecoration(
+                              color: _getStatusColor(visitor.status),
+                              borderRadius: const pw.BorderRadius.all(
+                                pw.Radius.circular(3),
+                              ),
+                            ),
+                            child: pw.Text(
+                              visitor.status.toUpperCase(),
+                              style: pw.TextStyle(
+                                fontSize: 8,
+                                color: PdfColors.white,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }).toList(),
+                ],
+              ),
+              pw.SizedBox(height: 20),
+
+              // Summary Section
+              pw.Container(
+                padding: const pw.EdgeInsets.all(15),
+                decoration: pw.BoxDecoration(
+                  color: PdfColors.blue50,
+                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'Summary',
+                      style: pw.TextStyle(
+                        fontSize: 14,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 10),
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.Text(
+                              'Total Visitors: ${visitors.length}',
+                              style: const pw.TextStyle(fontSize: 10),
+                            ),
+                            pw.SizedBox(height: 5),
+                            pw.Text(
+                              'Checked Out: ${visitors.where((v) => v.checkOut != null).length}',
+                              style: const pw.TextStyle(fontSize: 10),
+                            ),
+                            pw.SizedBox(height: 5),
+                            pw.Text(
+                              'Still Inside: ${visitors.where((v) => v.checkOut == null).length}',
+                              style: const pw.TextStyle(fontSize: 10),
+                            ),
+                          ],
+                        ),
+                        pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.Text(
+                              'Date Range: ${_dateRange.duration.inDays + 1} days',
+                              style: const pw.TextStyle(fontSize: 10),
+                            ),
+                            pw.SizedBox(height: 5),
+                            pw.Text(
+                              'Avg per Day: ${(visitors.length / (_dateRange.duration.inDays + 1)).toStringAsFixed(1)}',
+                              style: const pw.TextStyle(fontSize: 10),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              // Footer
+              pw.SizedBox(height: 30),
+              pw.Divider(),
+              pw.SizedBox(height: 10),
+              pw.Text(
+                'This is an automated report generated by Visitor Management System',
+                style: pw.TextStyle(
+                  fontSize: 8,
+                  color: PdfColors.grey600,
+                  fontStyle: pw.FontStyle.italic,
+                ),
+                textAlign: pw.TextAlign.center,
+              ),
+            ];
+          },
+        ),
+      );
+
+      // Show PDF preview and allow printing/sharing
+      await Printing.layoutPdf(
+        onLayout: (PdfPageFormat format) async => pdf.save(),
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('PDF report generated successfully!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('PDF generation failed: $e')),
+        );
+      }
+    }
+  }
+
+  PdfColor _getStatusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'completed':
+        return PdfColors.green;
+      case 'approved':
+        return PdfColors.blue;
+      case 'pending':
+        return PdfColors.orange;
+      case 'rejected':
+        return PdfColors.red;
+      default:
+        return PdfColors.grey;
     }
   }
 }

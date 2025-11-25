@@ -9,19 +9,66 @@ import 'services/auth_service.dart';
 import 'screens/checkout_screen.dart';
 import 'screens/visitor_status_screen.dart';
 
-void main() async {
+class AppInitializationError extends StatelessWidget {
+  final String error;
+  const AppInitializationError({Key? key, required this.error})
+      : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.error_outline, color: Colors.red, size: 64),
+                const SizedBox(height: 24),
+                const Text(
+                  'Initialization Error',
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Failed to initialize the app: $error',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: () => main(),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
     debugPrint('Firebase initialized successfully');
-  } catch (e) {
+    runApp(const MyApp());
+  } catch (e, stackTrace) {
     debugPrint('Firebase initialization error: $e');
+    debugPrint('Stack trace: $stackTrace');
+
+    // Show error UI if Firebase initialization fails
+    runApp(AppInitializationError(
+      error:
+          'Failed to initialize Firebase. Please check your internet connection and try again.',
+    ));
   }
-  
-  runApp(const MyApp());
 }
 
 class MyApp extends StatelessWidget {
